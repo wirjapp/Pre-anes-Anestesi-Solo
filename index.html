@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PreOp Solo</title>
+<meta name="theme-color" content="#e3120b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PreOp Solo">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  html,body{margin:0;height:100%;background:#e3120b;overflow:hidden}
+  body{padding:env(safe-area-inset-top) 0 0}
+  iframe{position:fixed;top:env(safe-area-inset-top);left:0;width:100%;height:calc(100% - env(safe-area-inset-top));border:0;background:#fff}
+  #splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#fff;font:600 17px/1.4 system-ui,-apple-system,sans-serif;color:#121212;transition:opacity .3s;z-index:2;text-align:center;padding:24px}
+  #splash img{width:150px;height:auto}
+  #splash small{font-weight:400;color:#56636c;font-size:14px}
+  #splash a{color:#e3120b;font-weight:600}
+  #splash.off{opacity:0;pointer-events:none}
+  @media (prefers-reduced-motion:reduce){#splash{transition:none}}
+</style>
+</head>
+<body>
+<div id="splash">
+  <img src="logo.png" alt="" onerror="this.style.display='none'">
+  <div>Laporan Pra-Anestesi Solo<br><small>Anestesiologi &amp; Terapi Intensif<br>RSUD Dr. Moewardi · FK UNS Surakarta</small><br><small>Memuat aplikasi…</small></div>
+  <small id="slow" hidden>Belum terbuka? <a id="direct" href="#">Buka langsung</a></small>
+</div>
+<iframe id="app" title="Laporan Pra-Anestesi Solo" allow="clipboard-write"></iframe>
+<script>
+  // Ganti hanya baris ini bila link Apps Script berubah
+  var APP_URL = 'https://script.google.com/macros/s/AKfycbwYggvbaN3eRxxb2dIBZWlDgfEcAKaDETDJIPXB39wXaA1M5kTRC5xuuoeC5G7cWYGExQ/exec';
+
+  var f = document.getElementById('app'), s = document.getElementById('splash');
+  document.getElementById('direct').href = APP_URL;
+  f.addEventListener('load', function () { setTimeout(function () { s.className = 'off'; }, 600); });
+  setTimeout(function () { document.getElementById('slow').hidden = false; }, 12000);
+  f.src = APP_URL;
+  if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
+</script>
+</body>
+</html>
