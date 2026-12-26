@@ -27,6 +27,14 @@
   #inst-go{background:#23186b;color:#fff;border:0;border-radius:10px;padding:10px 14px;font-weight:700;font-size:15px;min-height:44px}
   #inst-x{background:none;border:0;color:#fff;font-size:24px;min-width:40px;min-height:44px}
   #splash.off{opacity:0;pointer-events:none}
+  .ov{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#23186b;color:#fff;font:16px/1.45 system-ui,-apple-system,sans-serif;text-align:center;padding:24px}
+  .ov[hidden]{display:none}
+  .ov img{width:96px;height:96px;border-radius:22px;background:#fff}
+  .ov b{font-size:21px}.ov p{margin:0;max-width:300px;opacity:.9}
+  .ov button{min-height:48px;border-radius:999px;border:0;padding:12px 26px;font:700 16px system-ui,-apple-system,sans-serif;cursor:pointer}
+  .ov .p{background:#f2cf00;color:#23186b}.ov .s{background:none;color:#fff;text-decoration:underline;font-weight:500}
+  #sheet{background:rgba(0,0,0,.55)}#sheet .card{background:#fff;color:#17142e;border-radius:20px;padding:22px;display:flex;flex-direction:column;gap:12px;max-width:340px}
+  #sheet .p{background:#23186b;color:#fff}#sheet .s{color:#23186b}
   @media (prefers-reduced-motion:reduce){#splash{transition:none}}
 </style>
 </head>
@@ -37,6 +45,8 @@
   <small id="slow" hidden>Belum terbuka? <a id="direct" href="#">Buka langsung</a></small>
 </div>
 <div id="inst" hidden><div class="ib"><img src="apple-touch-icon.png" alt=""><div><b>Pasang PreOp Solo</b><span id="inst-t">Tambahkan ke layar utama agar bisa dibuka seperti aplikasi.</span></div><button id="inst-go" hidden>Pasang</button><button id="inst-x" aria-label="Tutup">×</button></div></div>
+<div class="ov" id="lock" hidden><img src="apple-touch-icon.png" alt=""><b>PreOp Solo terkunci</b><p>Buka dengan Face ID atau sidik jari.</p><button class="p" id="lock-go">Buka dengan Face ID</button><button class="s" id="lock-pin">Masuk dengan email &amp; PIN</button></div>
+<div class="ov" id="sheet" hidden><div class="card"><b>Aktifkan Face ID / sidik jari</b><p>Setelah ini, aplikasi meminta Face ID atau sidik jari setiap kali dibuka. Bila HP menawarkan menyimpan <i>passkey</i>, pilih Lanjutkan.</p><button class="p" id="sheet-go">Aktifkan sekarang</button><button class="s" id="sheet-x">Batal</button></div></div>
 <iframe id="app" title="Laporan Pra-Anestesi Solo" allow="clipboard-write"></iframe>
 <script>
   // Ganti hanya baris ini bila link Apps Script berubah
@@ -48,9 +58,48 @@
   setTimeout(function () { document.getElementById('slow').hidden = false; }, 12000);
 
   // Simpan sesi login di halaman ini supaya pengguna tetap masuk saat aplikasi dibuka lagi
+  // ---- Kunci Face ID / sidik jari (diverifikasi oleh HP, tanpa data ke server)
+  var APPWIN = null, APPORG = '', BK = 'preop-bio', lock = document.getElementById('lock'), sheet = document.getElementById('sheet'), hiddenAt = 0;
+  function bioId() { try { return localStorage.getItem(BK) || ''; } catch (e) { return ''; } }
+  function b64(buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); }
+  function unb64(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+  function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return a; }
+  function avail() { try { return window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable ? PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() : Promise.resolve(false); } catch (e) { return Promise.resolve(false); } }
+  function tell(msg) { if (!APPWIN) return; avail().then(function (a) { APPWIN.postMessage({ preop: 1, op: 'bio', avail: !!a, on: !!bioId(), msg: msg || '' }, APPORG); }); }
+  function unlock() {
+    var id = bioId(); if (!id) { lock.hidden = true; return; }
+    navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: unb64(id) }], userVerification: 'required', timeout: 60000 } })
+      .then(function () { lock.hidden = true; }).catch(function () {});
+  }
+  if (bioId()) { lock.hidden = false; setTimeout(unlock, 300); }
+  document.getElementById('lock-go').onclick = unlock;
+  document.getElementById('lock-pin').onclick = function () {
+    try { localStorage.removeItem(BK); localStorage.removeItem('preop-token'); } catch (e) {}
+    if (APPWIN) APPWIN.postMessage({ preop: 1, op: 'logout' }, APPORG);
+    lock.hidden = true;
+  };
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+    else if (bioId() && hiddenAt && Date.now() - hiddenAt > 5 * 60000) { lock.hidden = false; }
+  });
+  document.getElementById('sheet-x').onclick = function () { sheet.hidden = true; tell(); };
+  document.getElementById('sheet-go').onclick = function () {
+    navigator.credentials.create({ publicKey: {
+      challenge: rnd(32), rp: { name: 'PreOp Solo' },
+      user: { id: rnd(16), name: 'PreOp Solo', displayName: 'PreOp Solo' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } })
+    .then(function (c) { try { localStorage.setItem(BK, b64(c.rawId)); } catch (e) {} sheet.hidden = true; tell('Face ID / sidik jari aktif'); })
+    .catch(function () { sheet.hidden = true; tell('Face ID belum berhasil diaktifkan'); });
+  };
+
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || d.preop !== 1 || !/^https:\/\/[^\/]+\.googleusercontent\.com$/.test(e.origin)) return;
+    APPWIN = e.source; APPORG = e.origin;
+    if (d.op === 'bio-q') { tell(); return; }
+    if (d.op === 'bio-on') { avail().then(function (a) { if (a) sheet.hidden = false; else tell('HP ini belum mendukung Face ID untuk aplikasi web'); }); return; }
+    if (d.op === 'bio-off') { try { localStorage.removeItem(BK); } catch (x) {} tell('Face ID dimatikan'); return; }
     try {
       if (d.op === 'set' && d.t) localStorage.setItem('preop-token', d.t);
       else if (d.op === 'clear') localStorage.removeItem('preop-token');
