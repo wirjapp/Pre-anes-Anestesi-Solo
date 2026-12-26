@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PreOp Solo</title>
-<meta name="theme-color" content="#e3120b">
+<meta name="theme-color" content="#23186b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="PreOp Solo">
@@ -13,13 +13,19 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="favicon.png">
 <style>
-  html,body{margin:0;height:100%;background:#e3120b;overflow:hidden}
+  html,body{margin:0;height:100%;background:#23186b;overflow:hidden}
   body{padding:env(safe-area-inset-top) 0 0}
   iframe{position:fixed;top:env(safe-area-inset-top);left:0;width:100%;height:calc(100% - env(safe-area-inset-top));border:0;background:#fff}
   #splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#fff;font:600 17px/1.4 system-ui,-apple-system,sans-serif;color:#121212;transition:opacity .3s;z-index:2;text-align:center;padding:24px}
   #splash img{width:150px;height:auto}
   #splash small{font-weight:400;color:#56636c;font-size:14px}
-  #splash a{color:#e3120b;font-weight:600}
+  #splash a{color:#23186b;font-weight:600}
+  #inst{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:3;font:15px/1.4 system-ui,-apple-system,sans-serif}
+  .ib{display:flex;align-items:center;gap:10px;background:#121212;color:#fff;border-radius:16px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+  .ib img{width:44px;height:44px;border-radius:10px;flex:none;background:#fff}
+  .ib div{flex:1;min-width:0}.ib div>b{display:block}.ib span{display:block;font-size:13px;opacity:.9}
+  #inst-go{background:#23186b;color:#fff;border:0;border-radius:10px;padding:10px 14px;font-weight:700;font-size:15px;min-height:44px}
+  #inst-x{background:none;border:0;color:#fff;font-size:24px;min-width:40px;min-height:44px}
   #splash.off{opacity:0;pointer-events:none}
   @media (prefers-reduced-motion:reduce){#splash{transition:none}}
 </style>
@@ -30,6 +36,7 @@
   <div>Laporan Pra-Anestesi Solo<br><small>Anestesiologi &amp; Terapi Intensif<br>RSUD Dr. Moewardi · FK UNS Surakarta</small><br><small>Memuat aplikasi…</small></div>
   <small id="slow" hidden>Belum terbuka? <a id="direct" href="#">Buka langsung</a></small>
 </div>
+<div id="inst" hidden><div class="ib"><img src="apple-touch-icon.png" alt=""><div><b>Pasang PreOp Solo</b><span id="inst-t">Tambahkan ke layar utama agar bisa dibuka seperti aplikasi.</span></div><button id="inst-go" hidden>Pasang</button><button id="inst-x" aria-label="Tutup">×</button></div></div>
 <iframe id="app" title="Laporan Pra-Anestesi Solo" allow="clipboard-write"></iframe>
 <script>
   // Ganti hanya baris ini bila link Apps Script berubah
@@ -39,7 +46,36 @@
   document.getElementById('direct').href = APP_URL;
   f.addEventListener('load', function () { setTimeout(function () { s.className = 'off'; }, 600); });
   setTimeout(function () { document.getElementById('slow').hidden = false; }, 12000);
+
+  // Simpan sesi login di halaman ini supaya pengguna tetap masuk saat aplikasi dibuka lagi
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.preop !== 1 || !/^https:\/\/[^\/]+\.googleusercontent\.com$/.test(e.origin)) return;
+    try {
+      if (d.op === 'set' && d.t) localStorage.setItem('preop-token', d.t);
+      else if (d.op === 'clear') localStorage.removeItem('preop-token');
+      else if (d.op === 'get') e.source.postMessage({ preop: 1, op: 'token', t: localStorage.getItem('preop-token') || '' }, e.origin);
+    } catch (x) { if (d.op === 'get') e.source.postMessage({ preop: 1, op: 'token', t: '' }, e.origin); }
+  });
   f.src = APP_URL;
+
+  // Ajakan pasang ke layar utama (tidak muncul bila sudah dibuka dari ikon)
+  (function () {
+    var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+    if (standalone) return;
+    try { if (Number(localStorage.getItem('inst-x') || 0) > Date.now()) return; } catch (e) {}
+    var box = document.getElementById('inst'), t = document.getElementById('inst-t'), go = document.getElementById('inst-go'), ev = null;
+    var ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    var android = /android/i.test(ua);
+    document.getElementById('inst-x').onclick = function () { box.hidden = true; try { localStorage.setItem('inst-x', String(Date.now() + 3 * 864e5)); } catch (e) {} };
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); ev = e; t.textContent = 'Pasang sebagai aplikasi di HP ini.'; go.hidden = false; box.hidden = false; });
+    go.onclick = function () { if (!ev) return; ev.prompt(); ev.userChoice.then(function () { box.hidden = true; ev = null; }); };
+    setTimeout(function () {
+      if (ev) return;
+      if (ios) { t.innerHTML = 'Ketuk <b>Bagikan</b> (kotak dengan panah ke atas), lalu pilih <b>Tambahkan ke Layar Utama</b>.'; box.hidden = false; }
+      else if (android) { t.innerHTML = 'Ketuk <b>&#8942;</b> di kanan atas, lalu pilih <b>Tambahkan ke layar utama</b>.'; box.hidden = false; }
+    }, 3500);
+  })();
   if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
 </script>
 </body>
