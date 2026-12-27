@@ -45,8 +45,7 @@
   <small id="slow" hidden>Belum terbuka? <a id="direct" href="#">Buka langsung</a></small>
 </div>
 <div id="inst" hidden><div class="ib"><img src="apple-touch-icon.png" alt=""><div><b>Pasang PreOp Solo</b><span id="inst-t">Tambahkan ke layar utama agar bisa dibuka seperti aplikasi.</span></div><button id="inst-go" hidden>Pasang</button><button id="inst-x" aria-label="Tutup">×</button></div></div>
-<div class="ov" id="lock" hidden><img src="apple-touch-icon.png" alt=""><b>PreOp Solo terkunci</b><p>Buka dengan Face ID atau sidik jari.</p><button class="p" id="lock-go">Buka dengan Face ID</button><button class="s" id="lock-pin">Masuk dengan email &amp; PIN</button></div>
-<div class="ov" id="sheet" hidden><div class="card"><b>Aktifkan Face ID / sidik jari</b><p>Setelah ini, aplikasi meminta Face ID atau sidik jari setiap kali dibuka. Bila HP menawarkan menyimpan <i>passkey</i>, pilih Lanjutkan.</p><button class="p" id="sheet-go">Aktifkan sekarang</button><button class="s" id="sheet-x">Batal</button></div></div>
+<div class="ov" id="sheet" hidden><div class="card"><b>Aktifkan notifikasi</b><p>PreOp Solo akan mengirim pemberitahuan ACC, progres operasi, pesan admin, dan alarm pengingat ke HP ini. Setelah menekan tombol di bawah, pilih <b>Izinkan</b>.</p><button class="p" id="sheet-go">Aktifkan sekarang</button><button class="s" id="sheet-x">Batal</button></div></div>
 <iframe id="app" title="Laporan Pra-Anestesi Solo" allow="clipboard-write"></iframe>
 <script>
   // Ganti hanya baris ini bila link Apps Script berubah
@@ -58,48 +57,47 @@
   setTimeout(function () { document.getElementById('slow').hidden = false; }, 12000);
 
   // Simpan sesi login di halaman ini supaya pengguna tetap masuk saat aplikasi dibuka lagi
-  // ---- Kunci Face ID / sidik jari (diverifikasi oleh HP, tanpa data ke server)
-  var APPWIN = null, APPORG = '', BK = 'preop-bio', lock = document.getElementById('lock'), sheet = document.getElementById('sheet'), hiddenAt = 0;
-  function bioId() { try { return localStorage.getItem(BK) || ''; } catch (e) { return ''; } }
-  function b64(buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); }
-  function unb64(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
-  function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return a; }
-  function avail() { try { return window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable ? PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() : Promise.resolve(false); } catch (e) { return Promise.resolve(false); } }
-  function tell(msg) { if (!APPWIN) return; avail().then(function (a) { APPWIN.postMessage({ preop: 1, op: 'bio', avail: !!a, on: !!bioId(), msg: msg || '' }, APPORG); }); }
-  function unlock() {
-    var id = bioId(); if (!id) { lock.hidden = true; return; }
-    navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: unb64(id) }], userVerification: 'required', timeout: 60000 } })
-      .then(function () { lock.hidden = true; }).catch(function () {});
+  // ---- Notifikasi (Web Push). Isi notifikasi diambil dari Apps Script saat notifikasi masuk.
+  var APPWIN = null, APPORG = '', sheet = document.getElementById('sheet'), PKEY = '';
+  function idb(fn) { return new Promise(function (ok, no) { var r = indexedDB.open('preop', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); }; r.onsuccess = function () { var t = r.result.transaction('kv', 'readwrite'); var q = fn(t.objectStore('kv')); t.oncomplete = function () { ok(q && q.result); }; t.onerror = no; }; r.onerror = no; }); }
+  function rid() { var a = new Uint8Array(18); crypto.getRandomValues(a); return btoa(String.fromCharCode.apply(null, a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function u8(b64) { b64 = b64.replace(/-/g, '+').replace(/_/g, '/'); while (b64.length % 4) b64 += '='; return Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); }); }
+  function pushOk() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function tell(extra) {
+    if (!APPWIN) return;
+    var m = { preop: 1, op: 'push', avail: pushOk(), perm: window.Notification ? Notification.permission : 'unsupported', on: false };
+    for (var k in extra || {}) m[k] = extra[k];
+    if (!pushOk()) { APPWIN.postMessage(m, APPORG); return; }
+    navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); }).then(function (sub) {
+      if (!sub) { APPWIN.postMessage(m, APPORG); return; }
+      idb(function (st) { return st.get('push'); }).then(function (v) { m.on = !!(v && v.sid); m.sid = v && v.sid; m.endpoint = sub.endpoint; APPWIN.postMessage(m, APPORG); });
+    }).catch(function () { APPWIN.postMessage(m, APPORG); });
   }
-  if (bioId()) { lock.hidden = false; setTimeout(unlock, 300); }
-  document.getElementById('lock-go').onclick = unlock;
-  document.getElementById('lock-pin').onclick = function () {
-    try { localStorage.removeItem(BK); localStorage.removeItem('preop-token'); } catch (e) {}
-    if (APPWIN) APPWIN.postMessage({ preop: 1, op: 'logout' }, APPORG);
-    lock.hidden = true;
-  };
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
-    else if (bioId() && hiddenAt && Date.now() - hiddenAt > 5 * 60000) { lock.hidden = false; }
-  });
   document.getElementById('sheet-x').onclick = function () { sheet.hidden = true; tell(); };
   document.getElementById('sheet-go').onclick = function () {
-    navigator.credentials.create({ publicKey: {
-      challenge: rnd(32), rp: { name: 'PreOp Solo' },
-      user: { id: rnd(16), name: 'PreOp Solo', displayName: 'PreOp Solo' },
-      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } })
-    .then(function (c) { try { localStorage.setItem(BK, b64(c.rawId)); } catch (e) {} sheet.hidden = true; tell('Face ID / sidik jari aktif'); })
-    .catch(function () { sheet.hidden = true; tell('Face ID belum berhasil diaktifkan'); });
+    sheet.hidden = true;
+    Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') { tell({ msg: 'Izin notifikasi ditolak. Aktifkan di Pengaturan HP → Notifikasi → PreOp Solo.' }); return; }
+      return navigator.serviceWorker.ready.then(function (r) {
+        return r.pushManager.getSubscription().then(function (old) { return old || r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(PKEY) }); });
+      }).then(function () {
+        var sid = rid();
+        return idb(function (st) { return st.put({ sid: sid, url: APP_URL }, 'push'); }).then(function () { tell({ fresh: true }); });
+      });
+    }).catch(function (e) { tell({ msg: 'Notifikasi belum berhasil diaktifkan: ' + (e && e.message || e) }); });
   };
+  function pushOff() {
+    return navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); }).then(function (s) { return s && s.unsubscribe(); })
+      .then(function () { return idb(function (st) { return st.delete('push'); }); }).catch(function () {});
+  }
 
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || d.preop !== 1 || !/^https:\/\/[^\/]+\.googleusercontent\.com$/.test(e.origin)) return;
     APPWIN = e.source; APPORG = e.origin;
-    if (d.op === 'bio-q') { tell(); return; }
-    if (d.op === 'bio-on') { avail().then(function (a) { if (a) sheet.hidden = false; else tell('HP ini belum mendukung Face ID untuk aplikasi web'); }); return; }
-    if (d.op === 'bio-off') { try { localStorage.removeItem(BK); } catch (x) {} tell('Face ID dimatikan'); return; }
+    if (d.op === 'push-q') { tell(); return; }
+    if (d.op === 'push-on') { PKEY = String(d.key || ''); if (!pushOk()) { tell({ msg: 'HP ini belum mendukung notifikasi aplikasi web.' }); return; } sheet.hidden = false; return; }
+    if (d.op === 'push-off') { pushOff().then(function () { tell(); }); return; }
     try {
       if (d.op === 'set' && d.t) localStorage.setItem('preop-token', d.t);
       else if (d.op === 'clear') localStorage.removeItem('preop-token');
