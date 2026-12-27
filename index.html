@@ -95,6 +95,16 @@
     var d = e.data;
     if (!d || d.preop !== 1 || !/^https:\/\/[^\/]+\.googleusercontent\.com$/.test(e.origin)) return;
     APPWIN = e.source; APPORG = e.origin;
+    if (d.op === 'download') { // unduh file dari halaman utama agar jalan di HP
+      e.source.postMessage({ preop: 1, op: 'dl-ok' }, e.origin);
+      try {
+        var bin = atob(String(d.b64 || '')), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        var blob = new Blob([u], { type: d.mime || 'application/octet-stream' }), name = String(d.name || 'file').replace(/[^\w .-]/g, '_');
+        var url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      } catch (x) {}
+      return;
+    }
     if (d.op === 'push-q') { tell(); return; }
     if (d.op === 'push-on') { PKEY = String(d.key || ''); if (!pushOk()) { tell({ msg: 'HP ini belum mendukung notifikasi aplikasi web.' }); return; } sheet.hidden = false; return; }
     if (d.op === 'push-off') { pushOff().then(function () { tell(); }); return; }
